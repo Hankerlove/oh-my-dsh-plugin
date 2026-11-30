@@ -181,7 +181,7 @@ const hostRouteBlock = hostRoute === null
 
 write(
   'index.js',
-  `/**\n * ${pkgName} — Host half.\n *\n * ${hostRoute === null ? '这个插件完全在浏览器侧工作，Host 半边只满足 bundle 的加载契约。' : `暴露 ${hostRoute}/state；数据应写 \`$DSH_HOME/${ns}/\`，不要污染用户项目目录。`}\n *\n * 约定见仓库 docs/plugin-guide.md 与 skill references/host-half.md。\n */\nexport const name = '${ns}'\n\n${hostRoute === null ? "export const inject = []\n" : "export const inject = ['webServer']\n"}\n${hostRouteBlock}`,
+  `/**\n * ${pkgName} — Host half.\n *\n * ${hostRoute === null ? '这个插件完全在浏览器侧工作，Host 半边只满足 bundle 的加载契约。' : `暴露 ${hostRoute}/state；数据应写 \`$DSH_HOME/${ns}/\`，不要污染用户项目目录。`}\n *\n * 约定见 skill references/host-half.md（本仓库现行纯 ESM 形态；docs/plugin-guide.md 的 TS 链路已过时）。\n */\nexport const name = '${ns}'\n\n${hostRoute === null ? "export const inject = []\n" : "export const inject = ['webServer']\n"}\n${hostRouteBlock}`,
 )
 
 // ── client.js ───────────────────────────────────────────────────────────────

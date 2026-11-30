@@ -56,7 +56,57 @@
 | 索引源添加失败 | URL 有重定向、带用户名/密码或 `#` 片段 | 用 raw.githubusercontent 直出地址 |
 | tag 推不上去 / 写错 | 带 scope 的 tag 没加引号被 shell 解释 | `git tag '@ultraslow/dsh-x@0.1.0'` |
 | 公共包发到了公司镜像 | 本机 registry 指向 bnpm | 显式 `--registry https://registry.npmjs.org`，发完 `npm view` 验证 |
-| 误提交 `.dsh/`、`docs/research/`、`.npmrc` | 没看 `git status` | 提交前 `git status --short`，`.gitignore` 已覆盖但新增文件要自己确认 |
+| 误提交 `.dsh/`、`docs/research/`、`.npmrc`、mp4/中间帧 | 没看 `git status` | 提交前 `git status --short` 逐项过；`.gitignore` 只挡了 `docs/design`、`docs/research`、`lib`，`.npmrc` 与 assets 下的中间产物要人工排除 |
+
+## 界面内容（用户视角）
+
+| 症状 | 原因 | 做法 |
+| --- | --- | --- |
+| 面板上印着操作说明/免责声明/格式规则/口径行 | 把 README 内容写进了 UI | 删掉，改写进包 README「边界」；见 `ux-copy-and-layout.md` §1 |
+| 界面出现 `/Applications/...`、`/Users/...` 绝对路径 | 直接把源码/本机路径显示出来 | 显示包名或相对路径；完整路径不进 UI/文档/skill |
+| 新建会话时入口不出现 | 只注册了会话头部 slot | 同时接 blank/hero slot，见 SKILL.md §4 slot 表 |
+| 同一数字在两处不一致（工具数 0 vs 有工具） | 两处各查一次 | 单一数据源；做不到就先不显示 |
+| 动态表单第一行删不掉 | 删按钮只绑了 index>0 | 首行也要能删/清空 |
+| 表单行内元素上下错位 | label/输入/按钮未基线对齐 | 统一行高 + `align-items:center`，逐行比对 |
+| 用户看到 `page.goto: Timeout`、`Protocol error` 原文 | 异常直接透传到界面/投递 | 翻译成一句话 + 保留 detail 到日志 |
+| 图表没有轴名/单位 | 只画了曲线 | 横纵轴都要标题+单位，口径唯一 |
+| 为排查在界面加「诊断区/按钮」 | 让用户当调试器 | 用 /tmp 脚本、Host 日志、临时构建；诊断面板不进发布版 |
+| 第一次操作正常、第二次失效 | 状态未复位 / 事件只绑一次 | 显式验「第 2 次及以后」 |
+
+## 协作与写域（多 agent）
+
+| 症状 | 原因 | 做法 |
+| --- | --- | --- |
+| 队友的改动在提交里「少了」 | Lead 提前提交了队友正在写的文件旧快照 | 提交前问「谁还有未提交改动」+ `git diff <file>`；一文件一写者 |
+| 队友改错文件 / 跨写域 | 任务单只写功能、没写禁区 | 任务单四段式：写域/禁区/禁止动作/回报；见 `agent-teams.md` |
+| task id 派错 | 没核对 subject/writeScopes/owner | 派活前 `team_task_get` 三列对齐 |
+| 用户喊停后工作区有半成品 | 只中断了 agent，没清任务/验工作区 | interrupt → `git status` 证明 → 改/删任务 → 给议程 |
+| PR 里混进设计文档/讨论记录 | 调研产物落在仓库 | 写 `/tmp` 或 `.gitignore`；提交前 `git status` 逐项过 |
+| 顺手改了没被要求的 README | 想「一并优化」 | 只改被点名的文件；要改先问（真实被打断两次） |
+
+## 采集与外部数据（运行时）
+
+| 症状 | 原因 | 做法 |
+| --- | --- | --- |
+| 休眠唤醒后采集报错/推失败卡 | 唤醒窗口里网络与浏览器还没就绪 | 心跳大空档只记时间不采集，下一拍再采；网络/会话类失败静默补采 |
+| 匿名态拿不到真实价格 | 数据源要求登录态 | 复用已登录持久 profile；未登录时显示「需登录」而不是空列表 |
+| 采集结果条数不达标（TOP10 只有首屏） | 列表没滚动加载 | 采集逻辑显式滚动/翻页，并断言数量 |
+| 浏览器会话失效（`Target.createTarget` 等） | 休眠后 Chrome 被挂起/回收 | 归类为可恢复错误，丢弃 context 重建；不推失败卡 |
+| 外部平台限频/风控页 | 触发太快 | 请求间隔做礼貌 pacing（不是额度）；风控页跳过本轮并顺延；默认频率取保守值 |
+| 密钥被改频率时清空 | 空字符串被当成「清空」 | 部分更新里空值 = 不修改；单测覆盖 |
+| 密钥出现在日志/接口响应 | 直接打印/返回配置 | 只回 `appSecretSet`；日志脱敏；错误信息不带凭据 |
+| 投递失败但数据也丢了 | 渲染/上传失败 abort 整轮 | 退回纯文本卡；数据先落盘，投递只是附加动作 |
+
+## 发布与云端
+
+| 症状 | 原因 | 做法 |
+| --- | --- | --- |
+| 发布后改 README 要再发一版 | npm 同版本不可覆盖 | 文档先冻结再 publish；后补只能 bump patch（真实：0.15.0→0.15.1） |
+| `npm view` 读不到新版本，以为失败 | CDN 传播延迟 | 等 3–5 分钟轮询；不要 bump 版本绕过（同现象出现过两次） |
+| 市场索引 icon/homepage 指向 `feat/xxx` | 生成时按当前分支写，且 `--branch` 对已有条目无效 | 生成后 `grep 'feat/'` + 手改并复查 URL |
+| 在过期本地 main 上 merge 出假合并提交 | 没先 fetch | `git fetch --prune` + 比对 `rev-parse main origin/main`，过期就 reset |
+| 删 npm 的 `0.0.0-stage` 被 403 | 那是 npm 内部 staging 产物，不是垃圾 | 不要删；granular token 只能 deprecate，不能 unpublish |
+| 清理没做完就结束 | 只看本地 git | 收尾三件套：工作区干净 / 分支在远端 / 云端 raw 内容最新 |
 
 ## 设计层面的提醒
 

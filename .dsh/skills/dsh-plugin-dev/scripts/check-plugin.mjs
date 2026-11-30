@@ -8,20 +8,23 @@
  *   node check-plugin.mjs packages/dsh-demo --repo
  *                                              # 额外校验根 README 与 market/index.json
  *                                              # （--repo 时以当前目录为仓库根）
+ *   node check-plugin.mjs --tests              # 对有 test/ 的包用 node --test 跑单测
+ *                                              # （需 package.json 写 scripts.test；仓库约定它就是 node --test）
  *
- * 只做「确定性、装完才会暴露」的检查：exports/files 覆盖、patch 行、
- * locale meta、client module id、README 必需章节、语法。行为验收仍需人工。
+ * 只做「确定性、装完才会暴露」的检查：exports/files 覆盖（含 host 目录）、patch 行、
+ * locale 成对与 meta、client module id、README 必需章节、全部 JS 语法
+ * （index、client、host 目录下所有 JS、test 目录下所有 JS）。行为验收仍需人工。
  *
  * 只依赖 Node 内置模块。退出码：0 无 FAIL；1 有 FAIL。
  */
 import { execFileSync } from 'node:child_process'
 import { existsSync, readdirSync, readFileSync, statSync } from 'node:fs'
-import { dirname, join, resolve } from 'node:path'
+import { dirname, join, relative, resolve } from 'node:path'
 
 const args = process.argv.slice(2)
 const flags = new Set(args.filter((arg) => arg.startsWith('--')))
 const targets = args.filter((arg) => !arg.startsWith('--'))
-const knownFlags = new Set(['--repo', '--help', '-h'])
+const knownFlags = new Set(['--repo', '--tests', '--help', '-h'])
 for (const flag of flags) {
   if (!knownFlags.has(flag)) {
     console.error(`check-plugin: 未知参数 ${flag}`)
@@ -34,6 +37,7 @@ if (flags.has('--help') || flags.has('-h')) {
 }
 
 const useRepo = flags.has('--repo')
+const useTests = flags.has('--tests')
 const detectedRoot = findRepoRoot(process.cwd())
 const repoRoot = detectedRoot
 if (useRepo && repoRoot === null) {
@@ -59,6 +63,23 @@ function findRepoRoot(start) {
     if (parent === current) return null
     current = parent
   }
+}
+
+/** 列出目录下所有文件（相对 dir，posix 分隔），跳过 node_modules 与隐藏项。 */
+function walkFiles(dir) {
+  const out = []
+  const visit = (current) => {
+    for (const entry of readdirSync(current, { withFileTypes: true })) {
+      if (entry.name === 'node_modules' || entry.name.startsWith('.')) continue
+      const full = join(current, entry.name)
+      if (entry.isDirectory()) visit(full)
+      else if (entry.isFile()) {
+        out.push(relative(dir, full).split('\\').join('/'))
+      }
+    }
+  }
+  visit(dir)
+  return out.sort()
 }
 
 const results = []
@@ -146,6 +167,12 @@ function checkPackage(dir) {
       if (file.endsWith('.json')) addRuntime(`locale/${file}`)
     }
   }
+  if (exists('host')) {
+    for (const file of walkFiles(join(dir, 'host'))) addRuntime(`host/${file}`)
+  }
+  if (exists('locale/zh.json') !== exists('locale/en.json')) {
+    fail('locale/zh.json 与 locale/en.json 必须同时存在（插件管理/市场展示会缺一边）')
+  }
   for (const relative of runtimeFiles) {
     if (!exists(relative)) {
       fail(`运行时文件不存在：${relative}`)
@@ -156,6 +183,9 @@ function checkPackage(dir) {
   for (const entry of files ?? []) {
     const normalized = String(entry).replace(/^\.\//, '')
     if (!normalized.includes('*') && !exists(normalized)) warn(`files 里的路径不存在：${entry}`)
+    if (/^test(?:\/|$)/.test(normalized)) {
+      warn(`files 包含 test/（${entry}）：测试与 fixture 不应进 npm 包（可能把第三方数据发上 npm）`)
+    }
   }
 
   // ── dsh.client ────────────────────────────────────────────────────────────
@@ -170,16 +200,23 @@ function checkPackage(dir) {
 
   if (manifest.engines?.dsh === undefined) warn('缺少 engines.dsh（安装/启动的兼容性门禁）')
 
-  // ── 语法 ──────────────────────────────────────────────────────────────────
-  for (const half of ['index.js', 'client.js']) {
-    if (!exists(half)) {
-      if (half === 'client.js' && client !== undefined) fail('缺少 client.js（package.json 声明了 dsh.client）')
+  // ── 语法（index/client + host/** + test/**）────────────────────────────────
+  const syntaxFiles = new Set(['index.js', 'client.js'])
+  for (const rootDir of ['host', 'test']) {
+    if (!exists(rootDir)) continue
+    for (const file of walkFiles(join(dir, rootDir))) {
+      if (/\.(?:js|mjs|cjs)$/.test(file)) syntaxFiles.add(`${rootDir}/${file}`)
+    }
+  }
+  for (const relative of syntaxFiles) {
+    if (!exists(relative)) {
+      if (relative === 'client.js' && client !== undefined) fail('缺少 client.js（package.json 声明了 dsh.client）')
       continue
     }
     try {
-      execFileSync(process.execPath, ['--check', join(dir, half)], { stdio: 'pipe' })
+      execFileSync(process.execPath, ['--check', join(dir, relative)], { stdio: 'pipe' })
     } catch (error) {
-      fail(`${half} 语法检查失败：${String(error.stderr ?? error.message).trim().split('\n')[0]}`)
+      fail(`${relative} 语法检查失败：${String(error.stderr ?? error.message).trim().split('\n')[0]}`)
     }
   }
 
@@ -244,6 +281,20 @@ function checkPackage(dir) {
     }
   }
 
+  // ── 单测（--tests 时）────────────────────────────────────────────────────
+  if (useTests) {
+    if (exists('test') && typeof manifest.scripts?.test === 'string') {
+      console.log(`  … 跑 ${name ?? dir} 的单测（node --test）`)
+      try {
+        execFileSync(process.execPath, ['--test'], { cwd: dir, stdio: 'inherit' })
+      } catch {
+        fail('单测失败（node --test，详见上方输出）')
+      }
+    } else if (exists('test')) {
+      warn('有 test/ 但没有 package.json scripts.test，跳过单测')
+    }
+  }
+
   return { dir, name, version, issues }
 }
 
@@ -258,6 +309,13 @@ function checkRepo(report) {
   if (existsSync(rootReadme)) {
     const text = readFileSync(rootReadme, 'utf8')
     if (!text.includes(report.name)) issues.push({ level: 'FAIL', message: `根 README 的插件表没有 ${report.name}` })
+    const packageDir = relative(repoRoot, report.dir).split('\\').join('/')
+    if (!text.includes(`./${packageDir}/README.md`)) {
+      issues.push({ level: 'FAIL', message: `根 README 没有链到 ./${packageDir}/README.md` })
+    }
+    if (!text.includes(`https://www.npmjs.com/package/${report.name}`)) {
+      issues.push({ level: 'FAIL', message: `根 README 没有 ${report.name} 的 npm 链接` })
+    }
   } else {
     issues.push({ level: 'FAIL', message: '仓库根缺少 README.md' })
   }
