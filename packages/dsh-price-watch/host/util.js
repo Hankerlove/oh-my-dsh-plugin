@@ -133,7 +133,10 @@ export function nightsBetween(checkIn, checkOut) {
 export function monthDay(dateString) {
   const parts = String(dateString || '').split('-');
   if (parts.length !== 3) return '';
-  return `${Number(parts[1])}月${parts[2]}日`;
+  // Keep the zero padding the contract promises (01月07日, not 1月07日);
+  // only single-digit months expose this, so a date in January–September is
+  // where the old Number() conversion silently changed the title.
+  return `${parts[1]}月${parts[2]}日`;
 }
 
 /**

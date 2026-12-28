@@ -7,8 +7,8 @@
 | 项 | 值 |
 | --- | --- |
 | npm 包名 | [`@ultraslow/dsh-price-watch`](https://www.npmjs.com/package/@ultraslow/dsh-price-watch) |
-| 版本 | `0.15.2` |
-| 适用 | DSH Web UI |
+| 版本 | `0.15.3` |
+| 适用 | DSH Web UI / Desktop，`engines.dsh: ^0.4.0-rc.1`（已在 `0.4.0-rc.1` 验证） |
 | 协议 | [MIT](../../LICENSE) |
 
 ## 能做什么
