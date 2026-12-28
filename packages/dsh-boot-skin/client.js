@@ -1457,8 +1457,10 @@ window.__ModuleLoader__.load({
 
 				ctx.effect(() => ctx.locale.register(NS, { zh: ZH, en: EN }), 'boot-skin: dictionaries');
 
-				ctx.slots.inject('settings.plugins.tab', () => ctx.slots.register({
-					name: 'settings.plugins.tab',
+				// DSH 0.2.2-rc.3 removed `settings.plugins.tab`; the same page is now a
+				// `settings.section` entry, shown in Settings and on the plugin page.
+				ctx.slots.inject('settings.section', () => ctx.slots.register({
+					name: 'settings.section',
 					id: 'boot-skin-settings',
 					order: 60,
 					label: () => t('meta.title'),

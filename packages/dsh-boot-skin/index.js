@@ -582,16 +582,26 @@ function displayNameOf(req, slot, mime) {
 /**
  * Is this mutating request from a foreign origin?
  *
- * The connection service owns the real fence (Host/Origin + browser session),
- * so it is asked first. When it is absent, fall back to the only check that
- * still holds: a present `Origin` must name the same host as `Host`.
+ * DSH 0.4 replaced `connection.requestRejection(req)` with `connection.admit()`,
+ * which checks both the source policy and the browser session. The WebServer
+ * route already requires authentication; asking Connection first keeps the
+ * source check aligned with the host. When the service is absent, fall back to
+ * the only check that still holds: a present `Origin` must name the same host
+ * as `Host`.
  */
 function isForeignRequest(ctx, req) {
   try {
     const connection = typeof ctx.get === 'function' ? ctx.get('connection') : undefined
-    const requestRejection = connection === undefined || connection === null ? undefined : connection.requestRejection
-    if (typeof requestRejection === 'function') {
-      return Boolean(requestRejection.call(connection, req))
+    const admit = connection === undefined || connection === null ? undefined : connection.admit
+    if (typeof admit === 'function') {
+      const socket = req.socket === undefined || req.socket === null ? undefined : { destroyed: req.socket.destroyed === true }
+      const admission = admit.call(connection, {
+        headers: req.headers ?? {},
+        method: req.method,
+        url: req.url,
+        socket,
+      })
+      if (admission !== null && typeof admission === 'object') return 'rejection' in admission
     }
   } catch {
     /* the fence itself failed; fall through to the origin check below */

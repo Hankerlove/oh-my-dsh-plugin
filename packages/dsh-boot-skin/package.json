@@ -1,9 +1,10 @@
 {
   "name": "@ultraslow/dsh-boot-skin",
-  "version": "0.1.0",
+  "version": "0.1.1",
   "description": "Full-frame custom boot video and wallpaper for the DeepSeek Harness Web UI: upload your own clip or still from the settings panel, tune fades, opacity, blur, dim and fit, and keep every byte on local disk.",
   "license": "MIT",
   "type": "module",
+  "main": "index.js",
   "exports": {
     ".": "./index.js",
     "./client": "./client.js",
@@ -38,6 +39,9 @@
   },
   "publishConfig": {
     "access": "public"
+  },
+  "engines": {
+    "dsh": "^0.4.0-rc.1"
   },
   "dsh": {
     "bundle": {

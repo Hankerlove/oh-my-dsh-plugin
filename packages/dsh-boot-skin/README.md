@@ -5,8 +5,8 @@
 | 项 | 值 |
 | --- | --- |
 | npm 包名 | [`@ultraslow/dsh-boot-skin`](https://www.npmjs.com/package/@ultraslow/dsh-boot-skin) |
-| 版本 | `0.1.0` |
-| 适用 | DSH Web UI（已在 DSH Desktop 上验证） |
+| 版本 | `0.1.1` |
+| 适用 | DSH Web UI / Desktop，`engines.dsh: ^0.4.0-rc.1`（已在 `0.4.0-rc.1` 验证） |
 | 协议 | [MIT](../../LICENSE) |
 
 ## 能做什么
@@ -40,7 +40,7 @@ cd oh-my-dsh-plugin
 dsh plugin --profile <profile> add ./packages/dsh-boot-skin
 ```
 
-安装后重启 DSH，刷新 Web UI 页面，进入**设置 → 插件 → 「开屏与壁纸」**上传素材。
+安装后重启 DSH，刷新 Web UI 页面，进入**设置 → 「开屏与壁纸」**上传素材；也可在**插件 → 「开屏与壁纸」**打开同一设置页。
 
 卸载：
 
@@ -107,7 +107,7 @@ dsh plugin --profile <profile> remove @ultraslow/dsh-boot-skin
   └── media/           # 上传的文件（按内容哈希命名）
   ```
 
-- 不走网络、不上传云端。宿主只在 `127.0.0.1` 上提供读取路由，写操作带来源校验（优先使用 DSH 的连接信任围栏 `connection.requestRejection`）。
+- 不走网络、不上传云端。宿主只在 `127.0.0.1` 上提供读取路由，写操作带来源校验（DSH 0.4 使用连接信任围栏 `connection.admit`，缺失时回退到同源 `Origin`/`Host` 校验）。
 
 ## 许可证
 
