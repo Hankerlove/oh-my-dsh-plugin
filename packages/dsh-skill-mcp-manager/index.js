@@ -243,24 +243,55 @@ function parseRankCatalog(text, bundledRank) {
   if (bundledRank !== undefined) constants.set('BUNDLED_SKILL_RANK', bundledRank)
   const groups = []
   const fallbackFor = []
-  for (const match of text.matchAll(/source:\s*"([a-z0-9-]+)"\s*,\s*rank:\s*([A-Z_]+)\s*(?:,|\})/g)) {
-    const source = match[1]
-    let rank = constants.get(match[2])
+  const seen = new Set()
+  const addGroup = (source, constant, pathExpr) => {
+    if (seen.has(source)) return
+    let rank = constants.get(constant)
     if (rank === undefined) {
       // A constant imported from another package (BUNDLED_SKILL_RANK) without a
       // reachable export: keep the group visible with the builtin fallback and
       // record it, so the panel can show that this row is not source-derived.
       rank = BUILTIN_RANK[source]
-      if (rank === undefined) continue
-      fallbackFor.push(`${source} (${match[2]})`)
+      if (rank === undefined) return
+      fallbackFor.push(`${source} (${constant})`)
     }
+    seen.add(source)
+    groups.push({ source, rank, pathExpr })
+  }
+  /** The `path:` expression inside the object literal that names this source. */
+  const pathExprFor = (source) => {
+    const occurrence = /\bsource:\s*"([a-z0-9-]+)"/g
+    let match
+    while ((match = occurrence.exec(text)) !== null) {
+      if (match[1] !== source) continue
+      const open = text.lastIndexOf('{', match.index)
+      const close = text.indexOf('}', match.index + match[0].length)
+      if (open < 0 || close < 0 || match.index - open > 300 || close - match.index > 400) continue
+      const object = text.slice(open, close + 1)
+      const hit = object.match(/\bpath:\s*(host\.path\.join\([^)]*\)|join\([^)]*\)|this\.[A-Za-z0-9_]+)/)
+      if (hit !== null) return hit[1]
+      if (/\bpath\s*,|\bpath:\s*path\b/.test(object)) return 'path'
+    }
+    return undefined
+  }
+  // DSH 0.4: the shared SOURCE_RANKS table maps each source id to its rank constant.
+  const table = text.match(/\bSOURCE_RANKS\s*=\s*\{([\s\S]*?)\}/)
+  if (table !== null) {
+    for (const match of table[1].matchAll(/"([a-z0-9-]+)"\s*:\s*([A-Z_][A-Z0-9_]*)/g)) {
+      addGroup(match[1], match[2], pathExprFor(match[1]))
+    }
+  }
+  // Older DSH: one source/rank pair per root declaration.
+  for (const match of text.matchAll(/source:\s*"([a-z0-9-]+)"\s*,\s*rank:\s*([A-Z_]+)\s*(?:,|\})/g)) {
+    const source = match[1]
+    if (seen.has(source)) continue
     const before = text.slice(Math.max(0, match.index - 260), match.index)
     const objectStart = before.lastIndexOf('{')
     const segment = objectStart < 0 ? before : before.slice(objectStart)
-    const exprs = [...segment.matchAll(/path:\s*(join\([^)]*\)|this\.[A-Za-z0-9_]+|[A-Za-z0-9_]+)/g)]
+    const exprs = [...segment.matchAll(/path:\s*(?:host\.path\.)?(join\([^)]*\)|this\.[A-Za-z0-9_]+|[A-Za-z0-9_]+)/g)]
     // A shorthand `{ path, source, rank }` (custom dirs) keeps the caller-provided path.
     const pathExpr = exprs.at(-1)?.[1]?.trim() ?? (/\bpath\s*,/.test(segment) ? 'path' : undefined)
-    groups.push({ source, rank, pathExpr })
+    addGroup(source, match[2], pathExpr)
   }
   return { groups, fallbackFor }
 }
@@ -316,10 +347,11 @@ function resolveDirectoryTemplate(group, projectRoot) {
   const expr = group.pathExpr
   if (typeof expr !== 'string') return undefined
   const quoted = [...expr.matchAll(/"([^"]+)"/g)].map((match) => match[1])
-  if (expr.startsWith('join(projectRoot')) return resolve(projectRoot, ...quoted)
-  if (expr.startsWith('join(this.dshHome')) return resolve(dshHome(), ...quoted)
-  if (expr.startsWith('join(this.agentsHome')) return resolve(agentsHome(), ...quoted)
-  if (expr === 'this.bundledSkillDir') return process.env.DSH_BUNDLED_SKILL_DIR || undefined
+  const normalized = expr.replace(/^host\.path\./, '')
+  if (normalized.startsWith('join(projectRoot')) return resolve(projectRoot, ...quoted)
+  if (normalized.startsWith('join(this.dshHome')) return resolve(dshHome(), ...quoted)
+  if (normalized.startsWith('join(this.agentsHome')) return resolve(agentsHome(), ...quoted)
+  if (normalized === 'this.bundledSkillDir') return process.env.DSH_BUNDLED_SKILL_DIR || undefined
   return undefined
 }
 
@@ -389,9 +421,22 @@ async function rankGroupsFor(ctx, cwd, skills) {
 
 function workspaceOf(ctx, sessionId) {
   try {
-    const items = ctx.get('workspaceRegistry')?.list?.() ?? []
+    const registry = ctx.get('workspaceRegistry')
+    const items = registry?.list?.() ?? []
     const hit = items.find((item) => Array.isArray(item.sessionIds) && item.sessionIds.includes(sessionId))
-    if (hit !== undefined) return { workspaceId: hit.workspaceId, path: hit.path, title: hit.title }
+    if (hit !== undefined) {
+      // DSH 0.4 replaced Workspace.path / workspaceId with a stable `id` and a
+      // default environment whose main directory is the workspace folder.
+      let path = typeof hit.path === 'string' ? hit.path : undefined
+      if (path === undefined && typeof registry?.environments?.mainDirectory === 'function' && typeof hit.defaultEnvironmentId === 'string') {
+        try {
+          path = registry.environments.mainDirectory(hit.defaultEnvironmentId)
+        } catch {
+          /* unknown environment; cwdOfSession falls back to the session query */
+        }
+      }
+      return { workspaceId: hit.id ?? hit.workspaceId, path, title: hit.title }
+    }
   } catch {
     /* registry unavailable */
   }
@@ -698,7 +743,14 @@ function toMcpConfig(server, cwd) {
 
 function mcpToolCount(ctx, agent, serverName) {
   try {
-    const definitions = ctx.get('tools')?.definitions?.(agent) ?? []
+    const tools = ctx.get('tools')
+    // DSH 0.4 renamed the agent-scoped listing to getAll(agent).
+    const definitions =
+      typeof tools?.getAll === 'function'
+        ? tools.getAll(agent)
+        : typeof tools?.definitions === 'function'
+          ? tools.definitions(agent)
+          : []
     let count = 0
     for (const definition of definitions) {
       const name = definition?.name ?? definition?.definition?.name ?? ''
@@ -1294,7 +1346,9 @@ export function apply(ctx) {
   // Mount MCP servers for sessions that already exist when the plugin loads.
   ctx.inject(['agents'], (sub) => {
     try {
-      for (const agent of sub.agents.roots()) void syncAgent(ctx, agent).catch(() => {})
+      // DSH 0.4 removed roots(); list() returns every live Agent.
+      const agents = typeof sub.agents.list === 'function' ? sub.agents.list() : typeof sub.agents.roots === 'function' ? sub.agents.roots() : []
+      for (const agent of agents) void syncAgent(ctx, agent).catch(() => {})
     } catch {
       /* registry not ready */
     }

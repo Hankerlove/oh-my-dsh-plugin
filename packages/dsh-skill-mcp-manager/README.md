@@ -5,7 +5,8 @@
 | 项 | 值 |
 | --- | --- |
 | npm 包名 | [`@ultraslow/dsh-skill-mcp-manager`](https://www.npmjs.com/package/@ultraslow/dsh-skill-mcp-manager) |
-| 适用 | DSH `>=0.2.2-rc.1 <0.3.0`（Web UI；已在 DSH Desktop 验证） |
+| 版本 | `0.1.3` |
+| 适用 | DSH `^0.4.0-rc.1`（Web UI / Desktop；已在 `0.4.0-rc.1` 验证） |
 | 协议 | [MIT](../../LICENSE) |
 
 ## 能做什么
@@ -135,7 +136,7 @@ dsh plugin --profile <profile> remove @ultraslow/dsh-skill-mcp-manager
 
 ### Skill 的发现来源与优先级（rank）
 
-DSH 从多个目录发现 Skill，数字越小优先级越高，同名 Skill 由小数字胜出。这张表**在运行时从本机 DSH 安装的 `@deepseek-ai/dsh-skill-filesystem/lib/index.js` 解析**（`roots()` 与 `*_RANK` 常量），不是本插件写死的：
+DSH 从多个目录发现 Skill，数字越小优先级越高，同名 Skill 由小数字胜出。这张表**在运行时从本机 DSH 安装的 `@deepseek-ai/dsh-skill-filesystem/lib/index.js` 解析**（DSH 0.4 的 `SOURCE_RANKS` 表与 `*_RANK` 常量，同时兼容旧版的 `source/rank` 声明），不是本插件写死的：
 
 | rank | 来源 | 目录 | 说明 |
 | --- | --- | --- | --- |
@@ -278,7 +279,7 @@ $DSH_HOME/skill-mcp-manager/config.json
 6. **serverName 跨作用域唯一**：全局与任一工作区不能使用同一个 serverName（否则工具名冲突），保存时直接拒绝并给出冲突位置。
 7. **工作区 MCP 按会话挂载**：同一工作区开 N 个会话即 N 份连接 / N 个 stdio 子进程（与 DSH 原生 MCP 的会话语义一致）。
 8. **工具数来自一次性探测**，不是常驻连接状态；若出现「已连接但工具 0」，通常是重连耗尽后 fiber 仍存活。
-9. **rank 表依赖 DSH 源码结构**；未来版本改变 `roots()` 写法时回退内置表（开关与 MCP 功能不受影响）。
+9. **rank 表依赖 DSH 源码结构**；未来版本改变 `SOURCE_RANKS` 写法时回退内置表（开关与 MCP 功能不受影响）。
 10. **子代理共享工作区判定**，因此同一工作区的子代理与主会话看到相同的 Skill 过滤结果。
 11. **无 HMR 的环境**（部分 headless 组合）修改全局 MCP 需要重启 DSH。
 12. **并发写同一 patch 文件**时最后写入者生效（见「数据与文件 · 并发」）。
@@ -327,6 +328,10 @@ node "<DSH 安装>/node_modules/@deepseek-ai/dsh/lib/bin.js" --profile test --no
 ```
 
 修改后在真实 profile 中生效：`plugin_manager` 对 `include:skill-mcp-manager` 执行 disable → enable，然后**刷新页面**（宿主会热换行，浏览器需重新拉取 client bundle）。
+
+## 许可证
+
+[MIT](../../LICENSE)
 
 ## 文件结构
 
