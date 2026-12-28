@@ -4536,9 +4536,8 @@ textarea.pw-input { height: auto; min-height: 60px; padding: 8px 10px; resize: v
 
 			const update = (patch) => setDraft((current) => ({ ...current, ...patch }));
 
-			const saveSettings = async () => {
-				// Partial POST: the channel plus the fields that channel owns. An empty
-				// App Secret is never sent, so the Host keeps the stored one.
+			/** Partial POST body from the current draft; an empty App Secret keeps the stored one. */
+			const draftSettingsBody = () => {
 				const notify = { channel: draft.channel === 'webhook' ? 'webhook' : 'app' };
 				if (notify.channel === 'app') {
 					notify.appId = draft.appId.trim();
@@ -4548,13 +4547,21 @@ textarea.pw-input { height: auto; min-height: 60px; padding: 8px 10px; resize: v
 				} else {
 					notify.feishuWebhook = draft.feishuWebhook.trim();
 				}
-				const body = { notify };
+				return { notify };
+			};
+
+			const persistDraft = async () => {
+				await props.onSaveSettings(draftSettingsBody());
+			};
+
+			const saveSettings = async () => {
+				if (saving) return;
 				setSaving(true);
 				setSettingsError(null);
 				// A stale test result must not look like it describes the new config.
 				setTestResult(null);
 				try {
-					await props.onSaveSettings(body);
+					await persistDraft();
 					setSaved(true);
 				} catch (error) {
 					setSettingsError(error && error.message ? error.message : String(error));
@@ -4564,15 +4571,20 @@ textarea.pw-input { height: auto; min-height: 60px; padding: 8px 10px; resize: v
 			};
 
 			/**
-			 * `POST /notify/test` sends one real card with the *saved* config, so the
-			 * result says whether the stored channel works. The Host's own error text is
-			 * surfaced verbatim; nothing is retried here.
+			 * The Host's `/notify/test` only reads the saved config, so persist the
+			 * draft in front of it. Previously filling App ID / App Secret / chat_id and
+			 * pressing "Send test" without clicking "Save settings" hit "no delivery
+			 * channel" even though the form was complete. If saving fails, show that
+			 * error instead of testing a stale config.
 			 */
 			const sendTest = async () => {
-				if (testing) return;
+				if (testing || saving) return;
 				setTesting(true);
 				setTestResult(null);
+				setSettingsError(null);
 				try {
+					await persistDraft();
+					setSaved(true);
 					const data = await apiFetch('/notify/test', { method: 'POST' });
 					const outcome = data && typeof data === 'object' ? data : {};
 					if (outcome.ok === false) {
@@ -4772,7 +4784,7 @@ textarea.pw-input { height: auto; min-height: 60px; padding: 8px 10px; resize: v
 							h(
 								'div',
 								{ className: 'pw-row', style: { gap: 8, alignItems: 'center', flexWrap: 'wrap' }, key: 'test' },
-								h(Button, { onClick: () => void sendTest(), disabled: testing || props.loading === true }, testing ? t('settings.notify.testing') : t('settings.notify.test')),
+								h(Button, { onClick: () => void sendTest(), disabled: testing || saving || props.loading === true }, testing ? t('settings.notify.testing') : t('settings.notify.test')),
 								testResult === null
 									? null
 									: h(
